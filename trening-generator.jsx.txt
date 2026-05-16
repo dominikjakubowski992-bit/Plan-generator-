@@ -1,0 +1,619 @@
+import { useState } from "react";
+
+const PLANS = ["darmowy", "premium"];
+
+const freeFeatures = [
+  "3-dniowy plan tygodniowy",
+  "Podstawowe ćwiczenia",
+  "1 cel treningowy",
+];
+const premiumFeatures = [
+  "6-dniowy plan tygodniowy",
+  "Personalizacja pod cel i poziom",
+  "Plan diety + makroskładniki",
+  "Progresja obciążeń",
+  "Ćwiczenia alternatywne",
+  "PDF do pobrania",
+];
+
+const GOALS = ["Redukcja tłuszczu", "Budowa masy", "Siła", "Kondycja ogólna", "Atletyzm"];
+const LEVELS = ["Początkujący", "Średniozaawansowany", "Zaawansowany"];
+const DAYS = ["3 dni", "4 dni", "5 dni", "6 dni"];
+const EQUIPMENT = ["Brak sprzętu", "Hantle", "Siłownia", "Kettlebell"];
+
+export default function App() {
+  const [plan, setPlan] = useState("darmowy");
+  const [step, setStep] = useState("landing"); // landing | form | loading | result | paywall
+  const [form, setForm] = useState({ goal: "", level: "", days: "", equipment: "", age: "", weight: "", name: "" });
+  const [result, setResult] = useState("");
+  const [error, setError] = useState("");
+  const [paid, setPaid] = useState(false);
+
+  const isPremium = plan === "premium";
+
+  const handleGenerate = async () => {
+    if (!form.goal || !form.level || !form.equipment) {
+      setError("Uzupełnij wszystkie wymagane pola.");
+      return;
+    }
+    setError("");
+
+    if (isPremium && !paid) {
+      setStep("paywall");
+      return;
+    }
+
+    setStep("loading");
+
+    const systemPrompt = isPremium
+      ? `Jesteś ekspertem od fitnessu i dietetyki. Tworzysz szczegółowe, profesjonalne plany treningowe w języku polskim. Odpowiedź musi być kompletna, dobrze sformatowana, konkretna i motywująca.`
+      : `Jesteś trenerem personalnym. Tworzysz krótki, podstawowy plan treningowy w języku polskim. Daj 3 dni treningowe, po 4-5 ćwiczeń. Dodaj krótką notatkę zachęcającą do zakupu planu premium po szczegóły.`;
+
+    const userPrompt = isPremium
+      ? `Stwórz kompleksowy ${form.days || "5-dniowy"} plan treningowy dla:
+Imię: ${form.name || "Klient"}
+Cel: ${form.goal}
+Poziom: ${form.level}
+Sprzęt: ${form.equipment}
+Wiek: ${form.age || "nieznany"}
+Waga: ${form.weight || "nieznana"} kg
+
+Plan powinien zawierać:
+1. Harmonogram dni (które grupy mięśniowe kiedy)
+2. Każde ćwiczenie z seriami, powtórzeniami i czasem odpoczynku
+3. Progresję obciążeń na kolejne tygodnie
+4. Plan żywieniowy z makroskładnikami
+5. Ćwiczenia alternatywne
+6. Porady motywacyjne
+Użyj formatowania z emoji i nagłówkami.`
+      : `Stwórz prosty 3-dniowy plan treningowy dla osoby o celu: ${form.goal}, poziom: ${form.level}, sprzęt: ${form.equipment}. 
+Podaj 3 dni (Pon, Śr, Pt), każdy z 4-5 ćwiczeniami (serie x powtórzenia). 
+Na końcu dodaj krótką zachętę do planu premium z informacją że zawiera pełny plan, dietę i progresję.`;
+
+    try {
+      const response = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          system: systemPrompt,
+          messages: [{ role: "user", content: userPrompt }],
+        }),
+      });
+      const data = await response.json();
+      const text = data.content?.map(b => b.text || "").join("\n") || "Błąd generowania.";
+      setResult(text);
+      setStep("result");
+    } catch (e) {
+      setResult("Wystąpił błąd. Spróbuj ponownie.");
+      setStep("result");
+    }
+  };
+
+  const reset = () => {
+    setStep("landing");
+    setResult("");
+    setForm({ goal: "", level: "", days: "", equipment: "", age: "", weight: "", name: "" });
+    setPlan("darmowy");
+    setPaid(false);
+  };
+
+  return (
+    <div style={styles.root}>
+      {/* BG texture */}
+      <div style={styles.texture} />
+
+      {step === "landing" && <Landing onStart={() => setStep("form")} plan={plan} setPlan={setPlan} paid={paid} />}
+      {step === "form" && (
+        <Form
+          form={form}
+          setForm={setForm}
+          isPremium={isPremium}
+          onGenerate={handleGenerate}
+          error={error}
+          onBack={() => setStep("landing")}
+        />
+      )}
+      {step === "loading" && <Loading isPremium={isPremium} />}
+      {step === "result" && <Result result={result} isPremium={isPremium} onReset={reset} onUpgrade={() => { setPlan("premium"); setStep("paywall"); }} />}
+      {step === "paywall" && <Paywall onPay={() => { setPaid(true); setStep("loading"); handleGenerate(); }} onBack={() => setStep("form")} />}
+    </div>
+  );
+}
+
+function Landing({ onStart, plan, setPlan, paid }) {
+  return (
+    <div style={styles.container}>
+      <div style={styles.badge}>🏋️ AI TRENER</div>
+      <h1 style={styles.hero}>
+        Twój Plan<br />
+        <span style={styles.heroAccent}>Treningowy</span><br />
+        w 30 sekund
+      </h1>
+      <p style={styles.sub}>Sztuczna inteligencja tworzy spersonalizowany plan dopasowany do Twoich celów, poziomu i sprzętu.</p>
+
+      {/* Plan toggle */}
+      <div style={styles.toggleRow}>
+        {["darmowy", "premium"].map(p => (
+          <button
+            key={p}
+            onClick={() => setPlan(p)}
+            style={{ ...styles.toggleBtn, ...(plan === p ? styles.toggleActive : {}) }}
+          >
+            {p === "premium" ? "⚡ PREMIUM — 19 zł" : "DARMOWY"}
+          </button>
+        ))}
+      </div>
+
+      {/* Features */}
+      <div style={styles.featBox}>
+        {(plan === "darmowy" ? freeFeatures : premiumFeatures).map((f, i) => (
+          <div key={i} style={styles.featRow}>
+            <span style={styles.check}>{plan === "premium" ? "✦" : "·"}</span>
+            <span style={styles.featText}>{f}</span>
+          </div>
+        ))}
+      </div>
+
+      <button style={styles.cta} onClick={onStart}>
+        {plan === "premium" ? "⚡ Generuj Premium Plan" : "Generuj Darmowy Plan"}
+      </button>
+
+      <p style={styles.hint}>Bez rejestracji • Bez limitu • Gotowy w chwilę</p>
+
+      {/* Stats */}
+      <div style={styles.statsRow}>
+        {[["2 384", "planów wygenerowanych"], ["98%", "zadowolonych"], ["4.9★", "ocena"]].map(([n, l]) => (
+          <div key={l} style={styles.statBox}>
+            <div style={styles.statNum}>{n}</div>
+            <div style={styles.statLabel}>{l}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Form({ form, setForm, isPremium, onGenerate, error, onBack }) {
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  return (
+    <div style={styles.container}>
+      <button style={styles.back} onClick={onBack}>← Wróć</button>
+      <h2 style={styles.formTitle}>Twój profil</h2>
+      {isPremium && (
+        <input
+          style={styles.input}
+          placeholder="Imię (opcjonalnie)"
+          value={form.name}
+          onChange={e => set("name", e.target.value)}
+        />
+      )}
+      <label style={styles.label}>Twój cel *</label>
+      <div style={styles.chips}>
+        {GOALS.map(g => (
+          <button key={g} style={{ ...styles.chip, ...(form.goal === g ? styles.chipActive : {}) }} onClick={() => set("goal", g)}>{g}</button>
+        ))}
+      </div>
+      <label style={styles.label}>Poziom zaawansowania *</label>
+      <div style={styles.chips}>
+        {LEVELS.map(g => (
+          <button key={g} style={{ ...styles.chip, ...(form.level === g ? styles.chipActive : {}) }} onClick={() => set("level", g)}>{g}</button>
+        ))}
+      </div>
+      <label style={styles.label}>Dostępny sprzęt *</label>
+      <div style={styles.chips}>
+        {EQUIPMENT.map(g => (
+          <button key={g} style={{ ...styles.chip, ...(form.equipment === g ? styles.chipActive : {}) }} onClick={() => set("equipment", g)}>{g}</button>
+        ))}
+      </div>
+      {isPremium && (
+        <>
+          <label style={styles.label}>Liczba dni treningowych</label>
+          <div style={styles.chips}>
+            {DAYS.map(g => (
+              <button key={g} style={{ ...styles.chip, ...(form.days === g ? styles.chipActive : {}) }} onClick={() => set("days", g)}>{g}</button>
+            ))}
+          </div>
+          <div style={styles.row2}>
+            <input style={{ ...styles.input, flex: 1 }} placeholder="Wiek" type="number" value={form.age} onChange={e => set("age", e.target.value)} />
+            <input style={{ ...styles.input, flex: 1 }} placeholder="Waga (kg)" type="number" value={form.weight} onChange={e => set("weight", e.target.value)} />
+          </div>
+        </>
+      )}
+      {error && <p style={styles.err}>{error}</p>}
+      <button style={styles.cta} onClick={onGenerate}>
+        {isPremium ? "⚡ Generuj Plan Premium" : "Generuj Plan"}
+      </button>
+    </div>
+  );
+}
+
+function Loading({ isPremium }) {
+  return (
+    <div style={{ ...styles.container, alignItems: "center", justifyContent: "center", minHeight: "60vh" }}>
+      <div style={styles.spinner} />
+      <h2 style={{ ...styles.formTitle, marginTop: 24 }}>AI tworzy Twój plan…</h2>
+      <p style={styles.sub}>{isPremium ? "Analizujemy Twój profil i budujemy kompleksowy program" : "Chwila cierpliwości…"}</p>
+    </div>
+  );
+}
+
+function Result({ result, isPremium, onReset, onUpgrade }) {
+  const lines = result.split("\n");
+  return (
+    <div style={styles.container}>
+      <div style={styles.resultHeader}>
+        <span style={styles.badge}>{isPremium ? "⚡ PREMIUM" : "DARMOWY"}</span>
+        <h2 style={styles.formTitle}>Twój Plan Treningowy</h2>
+      </div>
+      <div style={styles.resultBox}>
+        {lines.map((line, i) => {
+          if (!line.trim()) return <br key={i} />;
+          const isHeading = line.startsWith("#") || /^[A-ZŁŚŻŹ🏋💪🥗📅⚡✦]/.test(line) && line.length < 60;
+          return (
+            <p key={i} style={isHeading ? styles.resultHeading : styles.resultLine}>
+              {line.replace(/^#+\s*/, "")}
+            </p>
+          );
+        })}
+      </div>
+      {!isPremium && (
+        <div style={styles.upsellBox}>
+          <p style={styles.upsellText}>🔥 Odblokuj pełny plan z dietą, progresją i 6 dniami treningu</p>
+          <button style={styles.cta} onClick={onUpgrade}>⚡ Kup Premium — 19 zł</button>
+        </div>
+      )}
+      <button style={styles.resetBtn} onClick={onReset}>↩ Wygeneruj nowy plan</button>
+    </div>
+  );
+}
+
+function Paywall({ onPay, onBack }) {
+  const [loading, setLoading] = useState(false);
+  const handlePay = () => {
+    setLoading(true);
+    // Simulate payment (replace with real Stripe/Przelewy24 integration)
+    setTimeout(() => { setLoading(false); onPay(); }, 1800);
+  };
+  return (
+    <div style={styles.container}>
+      <button style={styles.back} onClick={onBack}>← Wróć</button>
+      <div style={styles.paywallBox}>
+        <div style={styles.badge}>⚡ PREMIUM</div>
+        <h2 style={styles.formTitle}>Odblokuj pełny plan</h2>
+        <p style={styles.sub}>Jednorazowa płatność. Natychmiastowy dostęp.</p>
+        <div style={styles.priceTag}>19 <span style={styles.currency}>zł</span></div>
+        <div style={styles.featBox}>
+          {premiumFeatures.map((f, i) => (
+            <div key={i} style={styles.featRow}>
+              <span style={styles.check}>✦</span>
+              <span style={styles.featText}>{f}</span>
+            </div>
+          ))}
+        </div>
+        <button style={styles.cta} onClick={handlePay} disabled={loading}>
+          {loading ? "Przetwarzanie…" : "💳 Zapłać 19 zł i generuj"}
+        </button>
+        <p style={styles.hint}>Bezpieczna płatność • Przelewy24 • BLIK</p>
+        <p style={styles.hint} style={{ ...styles.hint, fontSize: 11, opacity: 0.4 }}>
+          Demo: płatność symulowana. Zintegruj Stripe lub Przelewy24 dla realnej sprzedaży.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const C = {
+  bg: "#0e0e0e",
+  card: "#161616",
+  border: "#2a2a2a",
+  accent: "#d4ff00",
+  accentDim: "#9ab500",
+  text: "#f0f0f0",
+  muted: "#888",
+  premium: "#ffc94d",
+};
+
+const styles = {
+  root: {
+    minHeight: "100vh",
+    background: C.bg,
+    color: C.text,
+    fontFamily: "'DM Mono', 'Courier New', monospace",
+    position: "relative",
+    overflowX: "hidden",
+  },
+  texture: {
+    position: "fixed",
+    inset: 0,
+    backgroundImage: `radial-gradient(ellipse at 20% 20%, #1a2200 0%, transparent 50%), radial-gradient(ellipse at 80% 80%, #0d1a00 0%, transparent 50%)`,
+    pointerEvents: "none",
+    zIndex: 0,
+  },
+  container: {
+    position: "relative",
+    zIndex: 1,
+    maxWidth: 480,
+    margin: "0 auto",
+    padding: "32px 20px 60px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 16,
+  },
+  badge: {
+    display: "inline-block",
+    background: C.accent,
+    color: "#000",
+    fontSize: 11,
+    fontWeight: 700,
+    letterSpacing: 2,
+    padding: "4px 12px",
+    borderRadius: 2,
+    alignSelf: "flex-start",
+  },
+  hero: {
+    fontSize: 42,
+    fontWeight: 700,
+    lineHeight: 1.1,
+    margin: "8px 0 0",
+    fontFamily: "'DM Mono', monospace",
+    letterSpacing: -1,
+  },
+  heroAccent: {
+    color: C.accent,
+  },
+  sub: {
+    color: C.muted,
+    fontSize: 14,
+    lineHeight: 1.6,
+    margin: 0,
+  },
+  toggleRow: {
+    display: "flex",
+    gap: 8,
+    background: "#111",
+    border: `1px solid ${C.border}`,
+    borderRadius: 6,
+    padding: 4,
+  },
+  toggleBtn: {
+    flex: 1,
+    padding: "10px 8px",
+    borderRadius: 4,
+    border: "none",
+    background: "transparent",
+    color: C.muted,
+    fontFamily: "inherit",
+    fontSize: 12,
+    fontWeight: 700,
+    letterSpacing: 1,
+    cursor: "pointer",
+    transition: "all .2s",
+    textTransform: "uppercase",
+  },
+  toggleActive: {
+    background: C.accent,
+    color: "#000",
+  },
+  featBox: {
+    background: "#111",
+    border: `1px solid ${C.border}`,
+    borderRadius: 8,
+    padding: "16px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 10,
+  },
+  featRow: {
+    display: "flex",
+    gap: 10,
+    alignItems: "flex-start",
+  },
+  check: {
+    color: C.accent,
+    fontSize: 14,
+    marginTop: 1,
+    flexShrink: 0,
+  },
+  featText: {
+    fontSize: 13,
+    color: C.text,
+    lineHeight: 1.4,
+  },
+  cta: {
+    padding: "16px",
+    background: C.accent,
+    color: "#000",
+    border: "none",
+    borderRadius: 6,
+    fontFamily: "inherit",
+    fontSize: 14,
+    fontWeight: 700,
+    letterSpacing: 1,
+    cursor: "pointer",
+    textTransform: "uppercase",
+    transition: "opacity .2s",
+  },
+  hint: {
+    textAlign: "center",
+    color: C.muted,
+    fontSize: 12,
+    margin: 0,
+  },
+  statsRow: {
+    display: "flex",
+    gap: 8,
+  },
+  statBox: {
+    flex: 1,
+    background: "#111",
+    border: `1px solid ${C.border}`,
+    borderRadius: 6,
+    padding: "12px 8px",
+    textAlign: "center",
+  },
+  statNum: {
+    fontSize: 18,
+    fontWeight: 700,
+    color: C.accent,
+  },
+  statLabel: {
+    fontSize: 10,
+    color: C.muted,
+    marginTop: 2,
+    letterSpacing: 0.5,
+  },
+  back: {
+    background: "none",
+    border: "none",
+    color: C.muted,
+    fontFamily: "inherit",
+    fontSize: 13,
+    cursor: "pointer",
+    padding: 0,
+    alignSelf: "flex-start",
+  },
+  formTitle: {
+    fontSize: 28,
+    fontWeight: 700,
+    margin: 0,
+    letterSpacing: -0.5,
+  },
+  label: {
+    fontSize: 11,
+    letterSpacing: 1.5,
+    color: C.muted,
+    textTransform: "uppercase",
+    marginBottom: -8,
+  },
+  chips: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chip: {
+    padding: "8px 14px",
+    border: `1px solid ${C.border}`,
+    borderRadius: 4,
+    background: "transparent",
+    color: C.text,
+    fontFamily: "inherit",
+    fontSize: 12,
+    cursor: "pointer",
+    transition: "all .15s",
+  },
+  chipActive: {
+    background: C.accent,
+    color: "#000",
+    border: `1px solid ${C.accent}`,
+    fontWeight: 700,
+  },
+  input: {
+    padding: "12px 14px",
+    background: "#111",
+    border: `1px solid ${C.border}`,
+    borderRadius: 6,
+    color: C.text,
+    fontFamily: "inherit",
+    fontSize: 13,
+    outline: "none",
+  },
+  row2: {
+    display: "flex",
+    gap: 10,
+  },
+  err: {
+    color: "#ff6b6b",
+    fontSize: 13,
+    margin: 0,
+  },
+  spinner: {
+    width: 48,
+    height: 48,
+    border: `3px solid ${C.border}`,
+    borderTop: `3px solid ${C.accent}`,
+    borderRadius: "50%",
+    animation: "spin 1s linear infinite",
+  },
+  resultHeader: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 8,
+  },
+  resultBox: {
+    background: "#111",
+    border: `1px solid ${C.border}`,
+    borderRadius: 8,
+    padding: "20px",
+    maxHeight: "55vh",
+    overflowY: "auto",
+    fontSize: 13,
+    lineHeight: 1.7,
+  },
+  resultHeading: {
+    color: C.accent,
+    fontWeight: 700,
+    fontSize: 14,
+    margin: "12px 0 4px",
+    letterSpacing: 0.5,
+  },
+  resultLine: {
+    color: "#ccc",
+    margin: "2px 0",
+  },
+  upsellBox: {
+    background: "#1a1a00",
+    border: `1px solid ${C.accent}44`,
+    borderRadius: 8,
+    padding: "16px",
+    textAlign: "center",
+    display: "flex",
+    flexDirection: "column",
+    gap: 12,
+  },
+  upsellText: {
+    fontSize: 13,
+    color: C.accent,
+    margin: 0,
+    fontWeight: 700,
+  },
+  resetBtn: {
+    background: "none",
+    border: `1px solid ${C.border}`,
+    borderRadius: 6,
+    color: C.muted,
+    fontFamily: "inherit",
+    fontSize: 12,
+    padding: "12px",
+    cursor: "pointer",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  paywallBox: {
+    background: "#111",
+    border: `1px solid ${C.border}`,
+    borderRadius: 12,
+    padding: "28px 20px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 16,
+    alignItems: "center",
+    textAlign: "center",
+  },
+  priceTag: {
+    fontSize: 64,
+    fontWeight: 700,
+    color: C.accent,
+    lineHeight: 1,
+  },
+  currency: {
+    fontSize: 28,
+    verticalAlign: "super",
+  },
+};
+
+// Inject keyframes
+const style = document.createElement("style");
+style.textContent = `@keyframes spin { to { transform: rotate(360deg); } } * { box-sizing: border-box; }`;
+document.head.appendChild(style);
